@@ -34,9 +34,8 @@ const (
 
 func readPlainEvent(body []byte) (*Event, error) {
 	reader := bufio.NewReader(bytes.NewBuffer(body))
-	header := textproto.NewReader(reader)
 
-	headers, err := header.ReadMIMEHeader()
+	headers, err := readFreeSWITCHHeaders(reader)
 	if err != nil {
 		return nil, err
 	}
