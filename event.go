@@ -13,6 +13,7 @@ package eslgo
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/textproto"
@@ -66,12 +67,64 @@ func readXMLEvent(body []byte) (*Event, error) {
 	}, nil
 }
 
-// TODO: Needs processing
 func readJSONEvent(body []byte) (*Event, error) {
-	return &Event{
+	var rawJSON map[string]interface{}
+	if err := json.Unmarshal(body, &rawJSON); err != nil {
+		return nil, err
+	}
+
+	event := &Event{
 		Headers: make(textproto.MIMEHeader),
-		Body:    body,
-	}, nil
+	}
+
+	for key, value := range rawJSON {
+		if key == "_body" {
+			if bodyStr, ok := value.(string); ok {
+				event.Body = []byte(bodyStr)
+			}
+			continue
+		}
+
+		canonicalKey := canonicalJSONHeaderKey(key)
+
+		switch v := value.(type) {
+		case string:
+			event.Headers[canonicalKey] = []string{v}
+		case []interface{}:
+			strValues := make([]string, 0, len(v))
+			for _, item := range v {
+				if s, ok := item.(string); ok {
+					strValues = append(strValues, s)
+				} else {
+					strValues = append(strValues, fmt.Sprintf("%v", item))
+				}
+			}
+			event.Headers[canonicalKey] = strValues
+		case float64:
+			event.Headers[canonicalKey] = []string{strconv.FormatFloat(v, 'f', -1, 64)}
+		case bool:
+			event.Headers[canonicalKey] = []string{strconv.FormatBool(v)}
+		case nil:
+			event.Headers[canonicalKey] = []string{""}
+		default:
+			event.Headers[canonicalKey] = []string{fmt.Sprintf("%v", v)}
+		}
+	}
+
+	return event, nil
+}
+
+func canonicalJSONHeaderKey(key string) string {
+	if len(key) == 0 {
+		return key
+	}
+
+	if strings.HasPrefix(key, "variable_") {
+		return "Variable_" + key[9:]
+	}
+
+	normalized := strings.ReplaceAll(key, "_", "-")
+	return textproto.CanonicalMIMEHeaderKey(normalized)
 }
 
 // GetName Helper function that returns the event name header
